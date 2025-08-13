@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Amazon S3 Cost Calculator</title>
+    <!-- Use Tailwind CSS for a clean, modern, and responsive design -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d1117;
+            color: #c9d1d9;
+        }
+        .container {
+            max-width: 90%;
+        }
+        input[type="number"], input[type="text"], select {
+            background-color: #21262d;
+            border: 1px solid #30363d;
+            color: #c9d1d9;
+        }
+        input:focus, select:focus {
+            outline: none;
+            border-color: #58a6ff;
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-8 flex items-center justify-center min-h-screen">
+
+    <div class="container bg-gray-800 p-6 sm:p-8 rounded-2xl shadow-2xl space-y-8 max-w-4xl mx-auto">
+        <h1 class="text-3xl sm:text-4xl font-bold text-center text-white mb-6">Amazon S3 Cost Calculator</h1>
+        <p class="text-center text-gray-400 max-w-2xl mx-auto">
+            This tool calculates the estimated storage and API request costs for video footage uploaded to Amazon S3.
+            Adjust the input parameters to model different scenarios, such as continuous 24-hour recording or motion-triggered recording.
+        </p>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+            <!-- Input Parameters Section -->
+            <div class="bg-gray-900 p-6 rounded-xl shadow-lg">
+                <h2 class="text-2xl font-semibold mb-4 text-white">Input Parameters</h2>
+                <div class="space-y-4">
+                    <div class="flex flex-col">
+                        <label for="bitrate" class="mb-1 text-gray-400">Bitrate (Mbps)</label>
+                        <input type="number" id="bitrate" value="2" class="rounded-lg p-2" oninput="calculateCosts()">
+                    </div>
+                    <div class="flex flex-col">
+                        <label for="resolution" class="mb-1 text-gray-400">Resolution</label>
+                        <input type="text" id="resolution" value="1080p" class="rounded-lg p-2" oninput="calculateCosts()">
+                    </div>
+                    <div class="flex flex-col">
+                        <label for="compression" class="mb-1 text-gray-400">Compression</label>
+                        <input type="text" id="compression" value="H.265" class="rounded-lg p-2" oninput="calculateCosts()">
+                    </div>
+                    <div class="flex flex-col">
+                        <label for="numCameras" class="mb-1 text-gray-400">Number of cameras</label>
+                        <input type="number" id="numCameras" value="1" class="rounded-lg p-2" oninput="calculateCosts()">
+                    </div>
+
+                    <!-- New dropdown for Storage Tiers -->
+                    <div class="flex flex-col">
+                        <label for="storageTier" class="mb-1 text-gray-400">Storage Tier</label>
+                        <select id="storageTier" class="rounded-lg p-2" onchange="calculateCosts()">
+                            <option value="0.023">S3 Standard ($0.023 per GB)</option>
+                            <option value="0.0125">S3 Standard-IA ($0.0125 per GB)</option>
+                            <option value="0.005" selected>S3 Intelligent-Tiering - Frequent Access ($0.005 per GB)</option>
+                            <option value="0.00405">S3 Intelligent-Tiering - Archive Access ($0.00405 per GB)</option>
+                            <option value="0.0018">S3 Intelligent-Tiering - Deep Archive Access ($0.0018 per GB)</option>
+                        </select>
+                    </div>
+
+                    <div class="flex flex-col">
+                        <label for="motionFraction" class="mb-1 text-gray-400">Motion active fraction per day (0–1)</label>
+                        <input type="number" id="motionFraction" step="0.01" value="0.70" class="rounded-lg p-2" oninput="calculateCosts()">
+                    </div>
+                    <div class="flex flex-col">
+                        <label for="clipLength" class="mb-1 text-gray-400">Clip length (seconds)</label>
+                        <input type="number" id="clipLength" value="10" class="rounded-lg p-2" oninput="calculateCosts()">
+                    </div>
+                    <div class="flex flex-col">
+                        <label for="getRequests" class="mb-1 text-gray-400">GET requests per camera/day</label>
+                        <input type="number" id="getRequests" value="200" class="rounded-lg p-2" oninput="calculateCosts()">
+                    </div>
+                    <div class="flex flex-col">
+                        <label for="listRequests" class="mb-1 text-gray-400">LIST requests per month</label>
+                        <input type="number" id="listRequests" value="1000" class="rounded-lg p-2" oninput="calculateCosts()">
+                    </div>
+                </div>
+
+                <!-- The calculate button is no longer strictly necessary but is kept for visual consistency and as a fallback -->
+                <button onclick="calculateCosts()" class="w-full mt-6 bg-blue-600 text-white font-bold py-3 rounded-lg shadow-md hover:bg-blue-700 transition duration-300">
+                    Calculate Costs
+                </button>
+            </div>
+
+            <!-- Pricing Constants and Results Section -->
+            <div class="space-y-8">
+                <!-- Pricing Constants -->
+                <div class="bg-gray-900 p-6 rounded-xl shadow-lg">
+                    <h2 class="text-2xl font-semibold mb-4 text-white">Pricing Constants (us-east-1)</h2>
+                    <ul class="space-y-2 text-gray-400">
+                        <li>PUT/COPY/POST/LIST price per 1,000: <span id="putListPrice" class="text-white font-mono">$0.005</span></li>
+                        <li>GET price per 1,000: <span id="getPrice" class="text-white font-mono">$0.0004</span></li>
+                        <li>DELETE price per 1,000: <span id="deletePrice" class="text-white font-mono">$0</span></li>
+                    </ul>
+                </div>
+
+                <!-- Calculation Results -->
+                <div class="bg-gray-900 p-6 rounded-xl shadow-lg">
+                    <h2 class="text-2xl font-semibold mb-4 text-white">Calculation Results</h2>
+                    <div class="space-y-4">
+                        <div>
+                            <h3 class="text-xl font-semibold text-gray-200">Storage Costs</h3>
+                            <ul class="list-disc list-inside text-gray-400 space-y-1 mt-2">
+                                <li>Total 7-day storage: <span id="totalStorageResult" class="font-bold text-white">0 GB</span></li>
+                                <li>Monthly storage cost: <span id="monthlyStorageCostResult" class="font-bold text-white">$0.00</span></li>
+                            </ul>
+                        </div>
+                        <hr class="border-gray-700">
+                        <div>
+                            <h3 class="text-xl font-semibold text-gray-200">API Request Costs</h3>
+                            <ul class="list-disc list-inside text-gray-400 space-y-1 mt-2">
+                                <li>Total PUTs/month: <span id="totalPutsResult" class="font-bold text-white">0</span></li>
+                                <li>Total GETs/month: <span id="totalGetsResult" class="font-bold text-white">0</span></li>
+                                <li>Total LISTs/month: <span id="totalListsResult" class="font-bold text-white">0</span></li>
+                                <li>Total API cost/month: <span id="totalAPICostResult" class="font-bold text-white">$0.0000</span></li>
+                            </ul>
+                        </div>
+                        <hr class="border-gray-700">
+                        <div>
+                            <h3 class="text-xl font-semibold text-gray-200">Total Monthly Cost</h3>
+                            <ul class="list-disc list-inside text-gray-400 space-y-1 mt-2">
+                                <li>**Total Estimated Monthly Cost:** <span id="totalMonthlyCostResult" class="font-bold text-white text-lg">$0.0000</span></li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Set constants based on the provided template
+        const putListPrice = 0.005;
+        const getPrice = 0.0004;
+        const deletePrice = 0;
+        const secondsInDay = 86400; // 24 hours * 60 minutes * 60 seconds
+        const daysInMonth = 30;
+        const mbToGb = 1024;
+
+        /**
+         * Calculates and displays the storage and API request costs.
+         */
+        function calculateCosts() {
+            // Retrieve values from the input fields. Use default values if input is invalid.
+            const bitrate = parseFloat(document.getElementById('bitrate').value) || 0;
+            const numCameras = parseInt(document.getElementById('numCameras').value) || 0;
+
+            // Get the cost per GB from the selected storage tier
+            const storageTierSelect = document.getElementById('storageTier');
+            const costPerGB = parseFloat(storageTierSelect.value);
+
+            const motionFraction = parseFloat(document.getElementById('motionFraction').value) || 0;
+            const clipLength = parseFloat(document.getElementById('clipLength').value) || 0;
+            const getRequestsPerDay = parseInt(document.getElementById('getRequests').value) || 0;
+            const listRequestsPerMonth = parseInt(document.getElementById('listRequests').value) || 0;
+
+            // --- Storage Calculations ---
+
+            // Storage per second (MB) = Bitrate (Mbps) / 8 bits per byte
+            const storagePerSecondMB = bitrate / 8;
+
+            // Storage per hour (MB) = Storage per second * 3600 seconds
+            const storagePerHourMB = storagePerSecondMB * 3600;
+
+            // Storage per day (GB) = (Storage per hour * 24 hours * Motion fraction) / 1024 MB per GB
+            const storagePerDayGB = (storagePerHourMB * 24 * motionFraction) / mbToGb;
+
+            // 7-day storage per camera (GB) = Storage per day * 7 days
+            const sevenDayStoragePerCameraGB = storagePerDayGB * 7;
+
+            // Total 7-day storage (GB) = 7-day storage per camera * Number of cameras
+            const totalSevenDayStorageGB = sevenDayStoragePerCameraGB * numCameras;
+
+            // Monthly storage cost = Total 7-day storage * Cost per GB
+            const monthlyStorageCost = totalSevenDayStorageGB * costPerGB;
+
+            // --- API Request Calculations ---
+
+            // Clips/day/camera = Motion fraction * (seconds in day / clip length)
+            const clipsPerDayPerCamera = motionFraction * (secondsInDay / (clipLength > 0 ? clipLength : 1));
+
+            // PUTs/month/camera = Clips/day/camera * days in month
+            const putsPerMonthPerCamera = clipsPerDayPerCamera * daysInMonth;
+
+            // Total PUTs/month = PUTs/month/camera * Number of cameras
+            const totalPutsPerMonth = putsPerMonthPerCamera * numCameras;
+
+            // PUT cost ($) = (Total PUTs/month / 1000) * PUT/LIST price
+            const putCost = (totalPutsPerMonth / 1000) * putListPrice;
+
+            // Total GETs/month = GET requests per day * Number of cameras * days in month
+            const totalGetsPerMonth = getRequestsPerDay * numCameras * daysInMonth;
+
+            // GET cost ($) = (Total GETs/month / 1000) * GET price
+            const getCost = (totalGetsPerMonth / 1000) * getPrice;
+
+            // Total LISTs/month = LIST requests per month
+            const totalListsPerMonth = listRequestsPerMonth;
+
+            // LIST cost ($) = (Total LISTs/month / 1000) * PUT/LIST price
+            const listCost = (totalListsPerMonth / 1000) * putListPrice;
+
+            // DELETE cost ($) = (Total PUTs/month / 1000) * DELETE price
+            const deleteCost = (totalPutsPerMonth / 1000) * deletePrice;
+
+            // Total API cost/month = Sum of all API costs
+            const totalAPICostPerMonth = putCost + getCost + listCost + deleteCost;
+
+            // --- Total Cost Calculation ---
+            const totalMonthlyCost = monthlyStorageCost + totalAPICostPerMonth;
+
+            // --- Display Results ---
+            document.getElementById('totalStorageResult').innerText = `${totalSevenDayStorageGB.toFixed(2)} GB`;
+            document.getElementById('monthlyStorageCostResult').innerText = `$${monthlyStorageCost.toFixed(4)}`;
+            document.getElementById('totalPutsResult').innerText = `${Math.round(totalPutsPerMonth)}`;
+            document.getElementById('totalGetsResult').innerText = `${Math.round(totalGetsPerMonth)}`;
+            document.getElementById('totalListsResult').innerText = `${Math.round(totalListsPerMonth)}`;
+            document.getElementById('totalAPICostResult').innerText = `$${totalAPICostPerMonth.toFixed(4)}`;
+            document.getElementById('totalMonthlyCostResult').innerText = `$${totalMonthlyCost.toFixed(4)}`;
+        }
+
+        // Run the calculation on initial load to show default values
+        document.addEventListener('DOMContentLoaded', calculateCosts);
+    </script>
+</body>
+</html>
